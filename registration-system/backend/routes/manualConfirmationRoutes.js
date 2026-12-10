@@ -89,7 +89,6 @@ router.post(
     }
 
     try {
-      // Validate configuration before creating a database record.
       const baseUrl = getPublicApiUrl();
 
       // Fetch application.
@@ -128,7 +127,7 @@ router.post(
         });
       }
 
-      // Check for an existing manual confirmation.
+      // Check existing manual confirmation.
       const [existing] = await pool.execute(
         `SELECT id, email_status
          FROM manual_confirmations
@@ -137,15 +136,27 @@ router.post(
         [applicationId]
       );
 
+      // Already sent: repair approval without sending another email.
       if (
         existing.length &&
         existing[0].email_status === "sent"
       ) {
+        await pool.execute(
+          `UPDATE applications
+           SET review_status = 'approved',
+               reviewed_by = ?,
+               reviewed_at = COALESCE(reviewed_at, NOW()),
+               rejection_reason = NULL
+           WHERE id = ?`,
+          [req.admin.id, applicationId]
+        );
+
         return res.json({
           success: true,
           alreadyConfirmed: true,
           emailSent: true,
-          message: "Manual confirmation has already been sent.",
+          reviewStatus: "approved",
+          message: "Entry pass was already sent. Application is now approved.",
         });
       }
 
@@ -159,10 +170,10 @@ router.post(
         });
       }
 
-      // Generate a separate manual-pass token.
+      // Generate manual-pass token.
       const { token, tokenHash } = createManualPassToken();
 
-      // Create a new record or safely claim a failed record for retry.
+      // Create new record or retry failed record.
       if (existing.length) {
         const [updateResult] = await pool.execute(
           `UPDATE manual_confirmations
@@ -203,14 +214,13 @@ router.post(
         `${baseUrl}/api/manual-confirmations/download/${applicationId}/${token}`;
 
       try {
-        // Validate PDF generation before emailing the participant.
-        // This uses the existing approved Utsav template.
+        // Generate PDF.
         await generateManualPassPdf(
           application,
           verificationUrl
         );
 
-        // Send the independent manual confirmation email.
+        // Send confirmation email.
         await sendManualConfirmationEmail({
           to: recipient,
           participantName: participant.fullName,
@@ -221,20 +231,52 @@ router.post(
           passDownloadUrl,
         });
 
-        // Mark the manual confirmation as successfully sent.
-        await pool.execute(
-          `UPDATE manual_confirmations
-           SET email_status = 'sent',
-               email_sent_at = NOW()
-           WHERE application_id = ?
-             AND token_hash = ?`,
-          [applicationId, tokenHash]
-        );
+        // Mark pass as sent and application as approved.
+        // Payment records remain untouched.
+        const connection = await pool.getConnection();
+
+        try {
+          await connection.beginTransaction();
+
+          const [confirmationUpdate] = await connection.execute(
+            `UPDATE manual_confirmations
+             SET email_status = 'sent',
+                 email_sent_at = NOW()
+             WHERE application_id = ?
+               AND token_hash = ?
+               AND email_status = 'pending'`,
+            [applicationId, tokenHash]
+          );
+
+          if (confirmationUpdate.affectedRows !== 1) {
+            throw new Error(
+              "Manual confirmation record could not be marked as sent."
+            );
+          }
+
+          await connection.execute(
+            `UPDATE applications
+             SET review_status = 'approved',
+                 reviewed_by = ?,
+                 reviewed_at = NOW(),
+                 rejection_reason = NULL
+             WHERE id = ?`,
+            [req.admin.id, applicationId]
+          );
+
+          await connection.commit();
+        } catch (databaseError) {
+          await connection.rollback();
+          throw databaseError;
+        } finally {
+          connection.release();
+        }
 
         return res.json({
           success: true,
           emailSent: true,
-          message: "Manual confirmation and complimentary entry pass email sent successfully.",
+          reviewStatus: "approved",
+          message: "Complimentary entry pass sent successfully and application approved.",
         });
       } catch (emailError) {
         console.error(
@@ -262,7 +304,6 @@ router.post(
         error
       );
 
-      // Another admin may have created the record simultaneously.
       if (error.code === "ER_DUP_ENTRY") {
         return res.status(409).json({
           success: false,

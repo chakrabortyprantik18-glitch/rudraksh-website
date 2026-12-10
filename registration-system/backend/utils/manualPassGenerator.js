@@ -276,7 +276,7 @@ async function generateManualPassPdf(
   replaceValue(
     page,
     bold,
-    "CONFIRMED",
+    "SUCCESS",
     342,
     400,
     205,
@@ -351,9 +351,6 @@ async function generateManualPassPdf(
       top: 607,
       width: 194,
     },
-
-    // Separate manual confirmation label.
-    // This does not claim that Razorpay was paid.
     {
       value: "COMPLIMENTARY ENTRY",
       x: 243,
