@@ -12,7 +12,7 @@ const paymentRoutes = require("./routes/paymentRoutes");
 const adminApplicationRoutes = require("./routes/adminApplicationRoutes");
 const adminPaymentRoutes = require("./routes/adminPaymentRoutes");
 
-// NEW: Independent manual confirmation routes
+// Independent manual confirmation system
 const manualConfirmationRoutes = require("./routes/manualConfirmationRoutes");
 
 const app = express();
@@ -75,9 +75,16 @@ app.use("/api/admin/applications", adminApplicationRoutes);
 // Admin payment management routes
 app.use("/api/admin/payments", adminPaymentRoutes);
 
-// NEW: Independent manual confirmation system
+// Independent manual confirmation system
+// Admin endpoint: confirm an application and send its pass
 app.use(
   "/api/admin/manual-confirmations",
+  manualConfirmationRoutes
+);
+
+// Public endpoints: QR verification and entry-pass download
+app.use(
+  "/api/manual-confirmations",
   manualConfirmationRoutes
 );
 
