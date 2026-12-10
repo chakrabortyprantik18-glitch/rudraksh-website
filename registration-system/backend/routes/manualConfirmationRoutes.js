@@ -18,7 +18,15 @@ const {
 
 const router = express.Router();
 
+// =====================================================
+// HELPERS
+// =====================================================
+
 function getApplicationData(application) {
+  if (!application.application_data) {
+    return {};
+  }
+
   return typeof application.application_data === "string"
     ? JSON.parse(application.application_data)
     : application.application_data;
@@ -81,6 +89,10 @@ router.post(
     }
 
     try {
+      // Validate configuration before creating a database record.
+      const baseUrl = getPublicApiUrl();
+
+      // Fetch application.
       const [applications] = await pool.execute(
         `SELECT
            id,
@@ -116,6 +128,7 @@ router.post(
         });
       }
 
+      // Check for an existing manual confirmation.
       const [existing] = await pool.execute(
         `SELECT id, email_status
          FROM manual_confirmations
@@ -146,30 +159,42 @@ router.post(
         });
       }
 
+      // Generate a separate manual-pass token.
       const { token, tokenHash } = createManualPassToken();
 
+      // Create a new record or safely claim a failed record for retry.
       if (existing.length) {
-        // Retry a previously failed email with a fresh token.
-        await pool.execute(
+        const [updateResult] = await pool.execute(
           `UPDATE manual_confirmations
            SET admin_id = ?,
                token_hash = ?,
                email_status = 'pending',
                email_sent_at = NULL
-           WHERE id = ?`,
+           WHERE id = ?
+             AND email_status = 'failed'`,
           [req.admin.id, tokenHash, existing[0].id]
         );
+
+        if (updateResult.affectedRows !== 1) {
+          return res.status(409).json({
+            success: false,
+            message: "This confirmation is already being processed. Please refresh and try again.",
+          });
+        }
       } else {
         await pool.execute(
           `INSERT INTO manual_confirmations
-             (application_id, admin_id, confirmation_type,
-              token_hash, email_status)
+             (
+               application_id,
+               admin_id,
+               confirmation_type,
+               token_hash,
+               email_status
+             )
            VALUES (?, ?, 'complimentary', ?, 'pending')`,
           [applicationId, req.admin.id, tokenHash]
         );
       }
-
-      const baseUrl = getPublicApiUrl();
 
       const verificationUrl =
         `${baseUrl}/api/manual-confirmations/verify/${token}`;
@@ -178,6 +203,14 @@ router.post(
         `${baseUrl}/api/manual-confirmations/download/${applicationId}/${token}`;
 
       try {
+        // Validate PDF generation before emailing the participant.
+        // This uses the existing approved Utsav template.
+        await generateManualPassPdf(
+          application,
+          verificationUrl
+        );
+
+        // Send the independent manual confirmation email.
         await sendManualConfirmationEmail({
           to: recipient,
           participantName: participant.fullName,
@@ -188,36 +221,39 @@ router.post(
           passDownloadUrl,
         });
 
+        // Mark the manual confirmation as successfully sent.
         await pool.execute(
           `UPDATE manual_confirmations
            SET email_status = 'sent',
                email_sent_at = NOW()
-           WHERE application_id = ?`,
-          [applicationId]
+           WHERE application_id = ?
+             AND token_hash = ?`,
+          [applicationId, tokenHash]
         );
 
         return res.json({
           success: true,
           emailSent: true,
-          message: "Manual confirmation and entry pass email sent successfully.",
+          message: "Manual confirmation and complimentary entry pass email sent successfully.",
         });
       } catch (emailError) {
         console.error(
-          "MANUAL CONFIRMATION EMAIL ERROR:",
-          emailError.message
+          "MANUAL CONFIRMATION PROCESSING ERROR:",
+          emailError
         );
 
         await pool.execute(
           `UPDATE manual_confirmations
            SET email_status = 'failed'
-           WHERE application_id = ?`,
-          [applicationId]
+           WHERE application_id = ?
+             AND token_hash = ?`,
+          [applicationId, tokenHash]
         );
 
         return res.status(502).json({
           success: false,
           emailSent: false,
-          message: "Manual confirmation was saved, but the email could not be sent. You can retry.",
+          message: "Manual confirmation could not be completed. You can retry this operation.",
         });
       }
     } catch (error) {
@@ -225,6 +261,14 @@ router.post(
         "MANUAL CONFIRMATION ERROR:",
         error
       );
+
+      // Another admin may have created the record simultaneously.
+      if (error.code === "ER_DUP_ENTRY") {
+        return res.status(409).json({
+          success: false,
+          message: "A manual confirmation already exists or is being processed. Please refresh the application.",
+        });
+      }
 
       return res.status(500).json({
         success: false,
@@ -279,11 +323,15 @@ router.get("/verify/:token", async (req, res) => {
       valid: true,
       confirmationType: rows[0].confirmation_type,
       applicationNumber: rows[0].application_number,
-      participantName: data?.participant?.fullName || "Participant",
+      participantName:
+        data?.participant?.fullName || "Participant",
       message: "Valid complimentary/manual Utsav 2026 entry pass.",
     });
   } catch (error) {
-    console.error("MANUAL PASS VERIFICATION ERROR:", error);
+    console.error(
+      "MANUAL PASS VERIFICATION ERROR:",
+      error
+    );
 
     return res.status(500).json({
       success: false,
@@ -333,16 +381,24 @@ router.get(
         verificationUrl
       );
 
-      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader(
+        "Content-Type",
+        "application/pdf"
+      );
+
       res.setHeader(
         "Content-Disposition",
         `attachment; filename="Utsav-Manual-Pass-${record.application_number}.pdf"`
       );
+
       res.setHeader("Cache-Control", "no-store");
 
       return res.send(pdfBuffer);
     } catch (error) {
-      console.error("MANUAL PASS DOWNLOAD ERROR:", error);
+      console.error(
+        "MANUAL PASS DOWNLOAD ERROR:",
+        error
+      );
 
       return res.status(500).json({
         success: false,
