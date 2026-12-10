@@ -16,7 +16,8 @@ import {
 import { getAuthToken } from "../api/auth";
 import "./Applications.css";
 
-const API_URL = "https://forms-api.rudrakshsocialculturalorganization.online/api";
+const API_URL =
+  "https://forms-api.rudrakshsocialculturalorganization.online/api";
 
 function Applications() {
   const navigate = useNavigate();
@@ -32,6 +33,9 @@ function Applications() {
   const [selected, setSelected] = useState(null);
   const [reviewing, setReviewing] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
+
+  // Independent manual confirmation loading state
+  const [manualConfirming, setManualConfirming] = useState(false);
 
   const headers = {
     Authorization: `Bearer ${getAuthToken()}`,
@@ -60,11 +64,15 @@ function Applications() {
 
       if (response.status === 401) {
         navigate("/admin");
-        throw new Error("Your admin session expired. Please log in again.");
+        throw new Error(
+          "Your admin session expired. Please log in again."
+        );
       }
 
       if (!response.ok || !data.success) {
-        throw new Error(data.message || "Unable to load applications.");
+        throw new Error(
+          data.message || "Unable to load applications."
+        );
       }
 
       setApplications(data.applications || []);
@@ -90,7 +98,9 @@ function Applications() {
       const data = await response.json();
 
       if (!response.ok || !data.success) {
-        throw new Error(data.message || "Unable to load details.");
+        throw new Error(
+          data.message || "Unable to load details."
+        );
       }
 
       setSelected(data.application);
@@ -131,7 +141,10 @@ function Applications() {
           },
           body: JSON.stringify({
             action,
-            reason: action === "rejected" ? rejectionReason : null,
+            reason:
+              action === "rejected"
+                ? rejectionReason
+                : null,
           }),
         }
       );
@@ -150,6 +163,53 @@ function Applications() {
       window.alert(err.message);
     } finally {
       setReviewing(false);
+    }
+  }
+
+  // =====================================================
+  // INDEPENDENT MANUAL CONFIRMATION
+  // =====================================================
+
+  async function manuallyConfirmApplication() {
+    if (!selected || manualConfirming) return;
+
+    const confirmed = window.confirm(
+      `Manually confirm ${selected.applicant_name}'s registration and send their complimentary entry pass?\n\nThis will NOT mark any Razorpay payment as paid or modify existing payment records.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setManualConfirming(true);
+
+      const response = await fetch(
+        `${API_URL}/admin/manual-confirmations/${selected.id}/confirm`,
+        {
+          method: "POST",
+          headers,
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Manual confirmation failed."
+        );
+      }
+
+      window.alert(data.message);
+
+      // Refresh application list and selected details.
+      await loadApplications();
+      await loadDetails(selected.id);
+    } catch (err) {
+      window.alert(
+        err.message ||
+          "Unable to manually confirm application."
+      );
+    } finally {
+      setManualConfirming(false);
     }
   }
 
@@ -184,9 +244,13 @@ function Applications() {
         </button>
 
         <div>
-          <span className="app-eyebrow">RUDRAKSH UTSAV 2026</span>
+          <span className="app-eyebrow">
+            RUDRAKSH UTSAV 2026
+          </span>
           <h1>Applications</h1>
-          <p>Manage participant registrations and reviews.</p>
+          <p>
+            Manage participant registrations and reviews.
+          </p>
         </div>
 
         <button
@@ -212,9 +276,11 @@ function Applications() {
           <div>
             <span>Pending review</span>
             <strong>
-              {applications.filter(
-                (a) => a.review_status === "pending"
-              ).length}
+              {
+                applications.filter(
+                  (a) => a.review_status === "pending"
+                ).length
+              }
             </strong>
           </div>
         </article>
@@ -224,9 +290,11 @@ function Applications() {
           <div>
             <span>Approved on this page</span>
             <strong>
-              {applications.filter(
-                (a) => a.review_status === "approved"
-              ).length}
+              {
+                applications.filter(
+                  (a) => a.review_status === "approved"
+                ).length
+              }
             </strong>
           </div>
         </article>
@@ -256,7 +324,9 @@ function Applications() {
           >
             <option value="">All application statuses</option>
             <option value="submitted">Submitted</option>
-            <option value="pending_payment">Pending payment</option>
+            <option value="pending_payment">
+              Pending payment
+            </option>
             <option value="confirmed">Confirmed</option>
             <option value="rejected">Rejected</option>
           </select>
@@ -282,7 +352,9 @@ function Applications() {
 
       <section className="app-table-section">
         {loading ? (
-          <div className="app-empty">Loading applications...</div>
+          <div className="app-empty">
+            Loading applications...
+          </div>
         ) : applications.length === 0 ? (
           <div className="app-empty">
             <Users size={38} />
@@ -308,7 +380,9 @@ function Applications() {
                 {applications.map((app) => (
                   <tr key={app.id}>
                     <td>
-                      <strong>{app.application_number}</strong>
+                      <strong>
+                        {app.application_number}
+                      </strong>
                     </td>
 
                     <td>
@@ -330,25 +404,37 @@ function Applications() {
                     </td>
 
                     <td>
-                      <span className={`app-badge ${paymentPaid(app) ? "paid" : "unpaid"}`}>
+                      <span
+                        className={`app-badge ${
+                          paymentPaid(app) ? "paid" : "unpaid"
+                        }`}
+                      >
                         {app.payment_status || "No payment"}
                       </span>
+
                       {app.payment_amount != null && (
                         <small>
-                          ₹{Number(app.payment_amount).toFixed(2)}
+                          ₹
+                          {Number(
+                            app.payment_amount
+                          ).toFixed(2)}
                         </small>
                       )}
                     </td>
 
                     <td>
-                      <span className={`app-badge ${app.review_status}`}>
+                      <span
+                        className={`app-badge ${app.review_status}`}
+                      >
                         {app.review_status || "pending"}
                       </span>
                     </td>
 
                     <td>
                       {app.submitted_at
-                        ? new Date(app.submitted_at).toLocaleDateString("en-IN")
+                        ? new Date(
+                            app.submitted_at
+                          ).toLocaleDateString("en-IN")
                         : "—"}
                     </td>
 
@@ -370,7 +456,8 @@ function Applications() {
 
       <footer className="app-pagination">
         <span>
-          Page {pagination.page || 1} of {pagination.totalPages || 1}
+          Page {pagination.page || 1} of{" "}
+          {pagination.totalPages || 1}
           {" · "}
           {pagination.total || 0} applications
         </span>
@@ -385,7 +472,8 @@ function Applications() {
 
           <button
             disabled={
-              page >= (pagination.totalPages || 1) || loading
+              page >= (pagination.totalPages || 1) ||
+              loading
             }
             onClick={() => setPage((p) => p + 1)}
           >
@@ -394,17 +482,23 @@ function Applications() {
         </div>
       </footer>
 
+      {/* APPLICATION DETAILS MODAL */}
+
       {selected && (
         <div
           className="app-modal-overlay"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setSelected(null);
+            if (e.target === e.currentTarget) {
+              setSelected(null);
+            }
           }}
         >
           <section className="app-modal">
             <header>
               <div>
-                <span className="app-eyebrow">APPLICATION DETAILS</span>
+                <span className="app-eyebrow">
+                  APPLICATION DETAILS
+                </span>
                 <h2>{selected.applicant_name}</h2>
                 <p>{selected.application_number}</p>
               </div>
@@ -426,25 +520,68 @@ function Applications() {
             )}
 
             <div className="app-detail-grid">
-              <Detail label="School / Institution" value={participant(selected).schoolName} />
-              <Detail label="Parent / Guardian" value={participant(selected).guardianName} />
-              <Detail label="Phone" value={selected.applicant_phone} />
-              <Detail label="Email" value={selected.applicant_email} />
-              <Detail label="Date of Birth" value={participant(selected).dateOfBirth} />
-              <Detail label="Address" value={participant(selected).address} />
-              <Detail label="Competition" value={performance(selected).category} />
-              <Detail label="Performance" value={performance(selected).option} />
-              <Detail label="Group" value={performance(selected).group} />
-              <Detail label="Payment" value={selected.payment_status} />
-              <Detail label="Application status" value={selected.status} />
-              <Detail label="Review status" value={selected.review_status} />
-              <Detail label="Razorpay Order ID" value={selected.gateway_order_id} />
-              <Detail label="Razorpay Payment ID" value={selected.gateway_payment_id} />
+              <Detail
+                label="School / Institution"
+                value={participant(selected).schoolName}
+              />
+              <Detail
+                label="Parent / Guardian"
+                value={participant(selected).guardianName}
+              />
+              <Detail
+                label="Phone"
+                value={selected.applicant_phone}
+              />
+              <Detail
+                label="Email"
+                value={selected.applicant_email}
+              />
+              <Detail
+                label="Date of Birth"
+                value={participant(selected).dateOfBirth}
+              />
+              <Detail
+                label="Address"
+                value={participant(selected).address}
+              />
+              <Detail
+                label="Competition"
+                value={performance(selected).category}
+              />
+              <Detail
+                label="Performance"
+                value={performance(selected).option}
+              />
+              <Detail
+                label="Group"
+                value={performance(selected).group}
+              />
+              <Detail
+                label="Payment"
+                value={selected.payment_status}
+              />
+              <Detail
+                label="Application status"
+                value={selected.status}
+              />
+              <Detail
+                label="Review status"
+                value={selected.review_status}
+              />
+              <Detail
+                label="Razorpay Order ID"
+                value={selected.gateway_order_id}
+              />
+              <Detail
+                label="Razorpay Payment ID"
+                value={selected.gateway_payment_id}
+              />
             </div>
 
             {selected.rejection_reason && (
               <div className="app-rejection-note">
-                **Rejection reason:** {selected.rejection_reason}
+                <strong>Rejection reason:</strong>{" "}
+                {selected.rejection_reason}
               </div>
             )}
 
@@ -452,7 +589,9 @@ function Applications() {
               <div className="app-review-actions">
                 <textarea
                   value={rejectionReason}
-                  onChange={(e) => setRejectionReason(e.target.value)}
+                  onChange={(e) =>
+                    setRejectionReason(e.target.value)
+                  }
                   placeholder="Rejection reason (required only when rejecting)"
                 />
 
@@ -460,16 +599,24 @@ function Applications() {
                   <button
                     className="app-approve-button"
                     disabled={reviewing}
-                    onClick={() => reviewApplication("approved")}
+                    onClick={() =>
+                      reviewApplication("approved")
+                    }
                   >
                     <CheckCircle size={17} />
-                    {reviewing ? "Please wait..." : "Approve"}
+                    {reviewing
+                      ? "Please wait..."
+                      : "Approve"}
                   </button>
 
                   <button
                     className="app-reject-button"
-                    disabled={reviewing || !rejectionReason.trim()}
-                    onClick={() => reviewApplication("rejected")}
+                    disabled={
+                      reviewing || !rejectionReason.trim()
+                    }
+                    onClick={() =>
+                      reviewApplication("rejected")
+                    }
                   >
                     <XCircle size={17} />
                     Reject
@@ -483,6 +630,30 @@ function Applications() {
                   : "Review is available only after verified payment."}
               </p>
             )}
+
+            {/* INDEPENDENT MANUAL CONFIRMATION */}
+
+            <div className="app-manual-confirmation">
+              <div>
+                <strong>Manual Confirmation</strong>
+                <small>
+                  Issue a complimentary entry pass without
+                  changing payment records.
+                </small>
+              </div>
+
+              <button
+                type="button"
+                className="app-manual-confirm-button"
+                onClick={manuallyConfirmApplication}
+                disabled={manualConfirming}
+              >
+                <CheckCircle size={17} />
+                {manualConfirming
+                  ? "Sending..."
+                  : "Confirm & Send Entry Pass"}
+              </button>
+            </div>
           </section>
         </div>
       )}
