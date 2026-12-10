@@ -1,3 +1,4 @@
+
 require("dotenv").config();
 
 const express = require("express");
@@ -10,6 +11,9 @@ const applicationRoutes = require("./routes/applicationRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
 const adminApplicationRoutes = require("./routes/adminApplicationRoutes");
 const adminPaymentRoutes = require("./routes/adminPaymentRoutes");
+
+// NEW: Independent manual confirmation routes
+const manualConfirmationRoutes = require("./routes/manualConfirmationRoutes");
 
 const app = express();
 
@@ -70,6 +74,12 @@ app.use("/api/admin/applications", adminApplicationRoutes);
 
 // Admin payment management routes
 app.use("/api/admin/payments", adminPaymentRoutes);
+
+// NEW: Independent manual confirmation system
+app.use(
+  "/api/admin/manual-confirmations",
+  manualConfirmationRoutes
+);
 
 // Start server
 const PORT = process.env.PORT || 5001;
