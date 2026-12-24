@@ -893,7 +893,7 @@ function RegistrationPage() {
                       <Camera size={30} />
                       <strong>Upload Photograph</strong>
                       <span>
-                        JPG, PNG or WEBP · Maximum 5 MB
+                        JPG or PNG · Maximum 5 MB
                       </span>
                     </>
                   )}
